@@ -269,11 +269,21 @@ function SectionAccordion({ section, onUpdateItems, onToggleAll, onMoveUp, onMov
     onUpdateItems(section.id, items);
   }
 
-  // Reorder one line within the section by swapping it with its neighbour
+  // While the scope search is filtering, section.match says which lines show.
+  // Only the shown lines render, but each keeps its index in the full
+  // section.items, and every edit here works on the full list — so a search
+  // never drops the lines it hides.
+  const shown = section.items
+    .map((item, idx) => ({ item, idx }))
+    .filter(({ item }) => !section.match || section.match(item));
+
+  // Reorder one line by swapping it with its neighbour among the shown lines
   // (dir = -1 moves it up, +1 moves it down). No-op at the list boundaries.
   function moveItem(idx, dir) {
-    const newIdx = idx + dir;
-    if (newIdx < 0 || newIdx >= section.items.length) return;
+    const pos = shown.findIndex(s => s.idx === idx);
+    const other = shown[pos + dir];
+    if (pos < 0 || !other) return;
+    const newIdx = other.idx;
     const items = [...section.items];
     [items[idx], items[newIdx]] = [items[newIdx], items[idx]];
     onUpdateItems(section.id, items);
@@ -358,7 +368,7 @@ function SectionAccordion({ section, onUpdateItems, onToggleAll, onMoveUp, onMov
       style: { padding: '4px 14px 12px 14px', background: C.bgLight, borderLeft: `3px solid ${C.magnolia}` },
     },
       // Render one LineItem per scope line in this section
-      section.items.map((item, idx) =>
+      shown.map(({ item, idx }, pos) =>
         React.createElement(LineItem, {
           key:        item.id,
           text:       item.text,
@@ -379,8 +389,8 @@ function SectionAccordion({ section, onUpdateItems, onToggleAll, onMoveUp, onMov
           // Line reordering within this section
           onMoveUp:   () => moveItem(idx, -1),
           onMoveDown: () => moveItem(idx, 1),
-          isFirst:    idx === 0,
-          isLast:     idx === section.items.length - 1,
+          isFirst:    pos === 0,
+          isLast:     pos === shown.length - 1,
         })
       ),
       // "Add custom scope line" input at the bottom of the expanded body

@@ -613,12 +613,18 @@ function App({ initialState, onChange, libraryData, saveStatus, onBack, template
   const totalIncluded = sections.reduce((n, s) => n + s.items.filter(i => i.included).length, 0);
   const totalExclusions = exclusions.filter(e => e.included).length;
 
-  const filteredSections = searchQ
+  // Search only decides which lines show. Each section keeps its full item
+  // list and gets a `match` test instead, so SectionAccordion edits the real
+  // list — saving a filtered copy would wipe every line the search hid. A
+  // section whose title matches shows all its lines.
+  const q = searchQ.trim().toLowerCase();
+  const lineMatches = i => i.text.toLowerCase().includes(q);
+  const filteredSections = q
     ? sections.map(s => ({
         ...s,
-        items: s.items.filter(i => i.text.toLowerCase().includes(searchQ.toLowerCase())),
+        match: s.title.toLowerCase().includes(q) ? null : lineMatches,
         defaultOpen: true,
-      })).filter(s => s.items.length > 0 || s.title.toLowerCase().includes(searchQ.toLowerCase()))
+      })).filter(s => !s.match || s.items.some(s.match))
     : sections;
 
   // Save status label
