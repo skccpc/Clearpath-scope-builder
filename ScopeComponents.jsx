@@ -127,7 +127,7 @@ function LineItem({ text, libraryText, included, review, onToggle, onEdit, onDel
     // Tracked change awaiting review in Preview — same fills as the preview
     // highlights (REVIEW_STYLES in ScopeDocument.jsx).
     ...(window.REVIEW_STYLES && window.REVIEW_STYLES[review]
-      ? { background: window.REVIEW_STYLES[review].bg, paddingLeft: 6, paddingRight: 4, textDecoration: review === 'deleted' ? 'line-through' : 'none' }
+      ? { background: window.REVIEW_STYLES[review].bg, paddingLeft: 6, paddingRight: 4 }
       : {}),
   };
 
@@ -184,7 +184,8 @@ function LineItem({ text, libraryText, included, review, onToggle, onEdit, onDel
         )
       : // Display mode: clicking the text enters edit mode
         React.createElement('span', {
-          style: { flex: 1, fontFamily: "'Figtree', sans-serif", fontSize: 12, lineHeight: 1.6, color: C.slate, cursor: 'pointer' },
+          // Lines marked deleted are struck through — the text only, not the icons.
+          style: { flex: 1, fontFamily: "'Figtree', sans-serif", fontSize: 12, lineHeight: 1.6, color: C.slate, cursor: 'pointer', textDecoration: review === 'deleted' ? 'line-through' : 'none' },
           onClick: () => { setEditing(true); setTimeout(() => inputRef.current?.focus(), 50); },
         }, text),
 
@@ -462,7 +463,9 @@ function ExclusionsPanel({ exclusions, onUpdate }) {
     setNewLine('');
   }
 
-  const count = exclusions.filter(e => e.included).length;  // How many are currently checked
+  // How many are currently checked, leaving out lines marked deleted in review
+  // (they stay checked until the deletion is accepted).
+  const count = exclusions.filter(e => e.included && e.review !== 'deleted').length;
   const allIncluded = exclusions.length > 0 && exclusions.every(e => e.included);
 
   // Check or uncheck every exclusion at once (the "All / None" header button).

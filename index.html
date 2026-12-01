@@ -534,8 +534,26 @@ function App({ initialState, onChange, libraryData, saveStatus, onBack, template
     setExclusions(prev => tracked(prev, next));
   }
 
+  // Accept / Undo re-render the preview, and settling the last change also
+  // removes the review bar above the document. Note where the document sits
+  // before the change and scroll back to the same spot after it renders.
+  const previewRef = React.useRef(null);
+  const previewDocRef = React.useRef(null);
+  const heldScroll = React.useRef(null);
+  function holdScroll() {
+    const el = previewRef.current, doc = previewDocRef.current;
+    if (el && doc) heldScroll.current = { top: el.scrollTop, docTop: doc.offsetTop };
+  }
+  React.useLayoutEffect(() => {
+    const held = heldScroll.current, el = previewRef.current, doc = previewDocRef.current;
+    if (!held || !el || !doc) return;
+    heldScroll.current = null;
+    el.scrollTop = held.top + (doc.offsetTop - held.docTop);
+  });
+
   // One line, from a button or an in-place edit in the preview.
   function reviewLine(kind, sectionId, idx, action, text) {
+    holdScroll();
     const apply = items => items.map((it, j) => j === idx ? settleLine(it, action, text) : it).filter(Boolean);
     if (kind === 'exclusion') setExclusions(apply);
     else setSections(ss => ss.map(s => s.id === sectionId ? { ...s, items: apply(s.items) } : s));
@@ -543,6 +561,7 @@ function App({ initialState, onChange, libraryData, saveStatus, onBack, template
 
   // Every marked line at once.
   function reviewAll(action) {
+    holdScroll();
     const apply = items => items.map(it => it.review ? settleLine(it, action) : it).filter(Boolean);
     setExclusions(apply);
     setSections(ss => ss.map(s => ({ ...s, items: apply(s.items) })));
@@ -939,6 +958,7 @@ ${fontStyles}
 
   // ── PREVIEW VIEW ──
   const previewView = React.createElement('div', {
+    ref: previewRef,
     style:{ flex:1, overflow:'auto', background:'#ccc9c4', padding:'32px' }
   },
     // Review bar — only while there are highlighted lines.
@@ -952,7 +972,7 @@ ${fontStyles}
       React.createElement('button', { onClick: () => reviewAll('accept'), style: btnSmall(C.slate, 'white') }, 'Accept all'),
       React.createElement('button', { onClick: () => { if (confirm('Undo every highlighted change?')) reviewAll('undo'); }, style: btnSmall(C.bgLight, C.slate) }, 'Undo all')
     ),
-    React.createElement('div', { style:{ maxWidth:816, margin:'0 auto', background:'white', boxShadow:'0 4px 32px rgba(0,0,0,0.18)' } },
+    React.createElement('div', { ref: previewDocRef, style:{ maxWidth:816, margin:'0 auto', background:'white', boxShadow:'0 4px 32px rgba(0,0,0,0.18)' } },
       React.createElement(ScopeDocument, { info, sections, exclusions, allowances, addOns, requiredItems, designDrawings,
         review: pendingReview > 0 ? { onLine: reviewLine } : null })
     ),

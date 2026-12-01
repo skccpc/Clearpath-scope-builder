@@ -26,27 +26,31 @@ window.REVIEW_STYLES = REVIEW_STYLES;
 function ReviewLine({ item, onAction }) {
   const slate = '#3F4E5A', goldDark = '#a8a09a';
   const st = REVIEW_STYLES[item.review];
+  const [focused, setFocused] = React.useState(false);  // editing the text in place
   const btn = (label, title, color, action) => React.createElement('button', {
     title, onClick: () => onAction(action),
     style:{ fontFamily:"'Figtree', sans-serif", fontSize:9, fontWeight:500, letterSpacing:'0.08em', textTransform:'uppercase', background:'white', color, border:`1px solid ${color}`, padding:'3px 7px', cursor:'pointer', whiteSpace:'nowrap' }
   }, label);
+  // Text on top, Accept / Undo underneath, so the line keeps its full width —
+  // the exclusions print in two narrow columns.
   return React.createElement('div', {
-    style:{ display:'flex', alignItems:'flex-start', gap:10, padding:'6px 8px', margin:'3px 0', background:st.bg, borderLeft:`3px solid ${st.edge}`, breakInside:'avoid', fontFamily:"'Figtree', sans-serif", fontWeight:300, fontSize:11, lineHeight:1.6, color:slate }
+    style:{ padding:'6px 8px', margin:'3px 0', background:st.bg, borderLeft:`3px solid ${st.edge}`, breakInside:'avoid', fontFamily:"'Figtree', sans-serif", fontWeight:300, fontSize:11, lineHeight:1.6, color:slate }
   },
-    React.createElement('div', { style:{ flex:1, minWidth:0 } },
+    React.createElement('div', {},
       React.createElement('span', { style:{ fontSize:8, fontWeight:600, letterSpacing:'0.12em', textTransform:'uppercase', color:st.edge, marginRight:6 } }, st.tag),
       React.createElement('span', {
         contentEditable: true, suppressContentEditableWarning: true,
         title: 'Click to edit',
         onKeyDown: e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } },
-        onBlur: e => { const t = e.currentTarget.innerText.trim(); if (t && t !== item.text) onAction('edit', t); },
-        style:{ outline:'none', borderBottom:'1px dashed rgba(63,78,90,0.35)', textDecoration: item.review === 'deleted' ? 'line-through' : 'none' }
+        onFocus: () => setFocused(true),
+        onBlur: e => { setFocused(false); const t = e.currentTarget.innerText.trim(); if (t && t !== item.text) onAction('edit', t); },
+        style:{ outline: focused ? `2px solid ${st.edge}` : 'none', outlineOffset:2, background: focused ? 'white' : 'transparent', borderBottom:'1px dashed rgba(63,78,90,0.35)', textDecoration: item.review === 'deleted' && !focused ? 'line-through' : 'none' }
       }, item.text),
       (item.review === 'changed' || item.review === 'deleted') && item.reviewFrom && React.createElement('div', {
         style:{ fontSize:10, fontStyle:'italic', color:goldDark, marginTop:2 }
       }, 'Was: ', React.createElement('span', { style:{ textDecoration:'line-through' } }, item.reviewFrom))
     ),
-    React.createElement('div', { style:{ display:'flex', gap:4, flexShrink:0 } },
+    React.createElement('div', { style:{ display:'flex', gap:4, marginTop:4 } },
       btn('✓ Accept', st.accept, st.edge, 'accept'),
       btn('↶ Undo',  st.undo,   slate,   'undo')
     )
