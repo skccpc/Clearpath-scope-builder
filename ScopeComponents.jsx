@@ -465,9 +465,10 @@ function ExclusionsPanel({ exclusions, onUpdate }) {
   const count = exclusions.filter(e => e.included).length;  // How many are currently checked
   const allIncluded = exclusions.length > 0 && exclusions.every(e => e.included);
 
-  // Check or uncheck every exclusion at once (the "All / None" header button)
+  // Check or uncheck every exclusion at once (the "All / None" header button).
+  // Lines marked deleted in review keep their mark — toggling them reads as Undo.
   function toggleAll() {
-    onUpdate(exclusions.map(e => ({ ...e, included: !allIncluded })));
+    onUpdate(exclusions.map(e => e.review === 'deleted' ? e : { ...e, included: !allIncluded }));
   }
 
   return React.createElement('div', { style: { marginBottom: 2 } },

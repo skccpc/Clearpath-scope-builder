@@ -495,8 +495,10 @@ function App({ initialState, onChange, libraryData, saveStatus, onBack, template
   // made there is marked for review instead of applied silently: added or checked → new, reworded →
   // changed (reviewFrom keeps the original), unchecked or deleted → stays in
   // place marked deleted. Reverting a line to its original text clears its
-  // mark, and undoing a line that was itself new just drops it. Accept / Undo
-  // in the preview go straight to setSections, so they aren't tracked.
+  // mark, and undoing a line that was itself new just drops it. Clicking the
+  // checkbox of a line marked deleted works like Undo: the mark clears and the
+  // line stays in. Accept / Undo in the preview go straight to setSections, so
+  // they aren't tracked.
   function trackLines(prev, next) {
     const key = (it, i) => it.id != null ? it.id : 'i' + i;
     const before = new Map(prev.map((o, i) => [key(o, i), o]));
@@ -505,7 +507,10 @@ function App({ initialState, onChange, libraryData, saveStatus, onBack, template
       const o = before.get(key(n, i));
       if (!o) return n.included ? { ...n, review: 'new' } : n;
       if (o.review === 'new') return n.included ? n : strip(n);
-      if (o.review === 'deleted' && n.text !== o.text) return rewordDeleted(o, n.text);
+      if (o.review === 'deleted') {
+        if (!n.included) return settleLine(o, 'undo');
+        return n.text !== o.text ? rewordDeleted(o, n.text) : n;
+      }
       if (o.included && !n.included) return { ...n, included: true, review: 'deleted' };
       if (!o.included && n.included) return { ...n, review: 'new' };
       if (n.text !== o.text) {
@@ -570,7 +575,8 @@ function App({ initialState, onChange, libraryData, saveStatus, onBack, template
     setSections(sects => sects.map(s => {
       if (s.id !== id) return s;
       const allIncluded = s.items.every(i => i.included);
-      return { ...s, items: tracked(s.items, s.items.map(i => ({ ...i, included: !allIncluded }))) };
+      // Lines marked deleted keep their mark — toggling them would read as Undo.
+      return { ...s, items: tracked(s.items, s.items.map(i => i.review === 'deleted' ? i : { ...i, included: !allIncluded })) };
     }));
   }
 
