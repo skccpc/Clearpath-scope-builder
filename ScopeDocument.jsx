@@ -42,7 +42,7 @@ function ReviewLine({ item, onAction }) {
         onBlur: e => { const t = e.currentTarget.innerText.trim(); if (t && t !== item.text) onAction('edit', t); },
         style:{ outline:'none', borderBottom:'1px dashed rgba(63,78,90,0.35)', textDecoration: item.review === 'deleted' ? 'line-through' : 'none' }
       }, item.text),
-      item.review === 'changed' && item.reviewFrom && React.createElement('div', {
+      (item.review === 'changed' || item.review === 'deleted') && item.reviewFrom && React.createElement('div', {
         style:{ fontSize:10, fontStyle:'italic', color:goldDark, marginTop:2 }
       }, 'Was: ', React.createElement('span', { style:{ textDecoration:'line-through' } }, item.reviewFrom))
     ),

@@ -467,19 +467,27 @@ function App({ initialState, onChange, libraryData, saveStatus, onBack, template
   //             Accept                   Undo
   //   new       keep it                  take it out
   //   changed   keep the new text        restore reviewFrom
-  //   deleted   take it out              keep it
+  //   deleted   take it out              keep it (reviewFrom restores
+  //                                      its wording if it was reworded)
   //
   // "Take it out" deletes a line added to this project (custom, or a numeric
   // Date.now() id) and just unchecks a library line, so the library option
   // stays available in Build.
   function settleLine(it, action, text) {
-    if (action === 'edit') return { ...it, text };
+    if (action === 'edit') return it.review === 'deleted' ? rewordDeleted(it, text) : { ...it, text };
     const { review, reviewFrom, ...clean } = it;
     const takeOut = it.custom || typeof it.id === 'number' ? null : { ...clean, included: false };
     if (action === 'accept') return review === 'deleted' ? takeOut : clean;
     if (review === 'new') return takeOut;
-    if (review === 'changed') return { ...clean, text: reviewFrom != null ? reviewFrom : it.text };
-    return clean;
+    return { ...clean, text: reviewFrom != null ? reviewFrom : it.text };
+  }
+
+  // Rewording a line marked deleted keeps the mark and saves the original
+  // wording in reviewFrom, so Undo puts the line back exactly as it was.
+  function rewordDeleted(it, text) {
+    const from = it.reviewFrom != null ? it.reviewFrom : it.text;
+    const { reviewFrom, ...rest } = it;
+    return text === from ? { ...rest, text } : { ...rest, text, reviewFrom: from };
   }
 
   // ── Review mode ──
@@ -497,9 +505,10 @@ function App({ initialState, onChange, libraryData, saveStatus, onBack, template
       const o = before.get(key(n, i));
       if (!o) return n.included ? { ...n, review: 'new' } : n;
       if (o.review === 'new') return n.included ? n : strip(n);
+      if (o.review === 'deleted' && n.text !== o.text) return rewordDeleted(o, n.text);
       if (o.included && !n.included) return { ...n, included: true, review: 'deleted' };
       if (!o.included && n.included) return { ...n, review: 'new' };
-      if (n.text !== o.text && o.review !== 'deleted') {
+      if (n.text !== o.text) {
         const from = o.review === 'changed' ? o.reviewFrom : o.text;
         return n.text === from ? strip(n) : { ...n, review: 'changed', reviewFrom: from };
       }
