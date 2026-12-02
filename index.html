@@ -559,6 +559,15 @@ function App({ initialState, onChange, libraryData, saveStatus, onBack, template
     else setSections(ss => ss.map(s => s.id === sectionId ? { ...s, items: apply(s.items) } : s));
   }
 
+  // In-place edits in the preview to text other than scope / exclusion lines.
+  // Applied directly, like a Build edit.
+  const previewEdits = {
+    onLine: reviewLine,
+    onInfo: (key, text) => setInfo(i => ({ ...i, [key]: text })),
+    onBox: (kind, idx, key, text) => (kind === 'addOn' ? setAddOns : setRequiredItems)(list =>
+      list.map((a, i) => i === idx ? { ...a, [key]: text } : a)),
+  };
+
   // Every marked line at once.
   function reviewAll(action) {
     holdScroll();
@@ -967,19 +976,20 @@ ${fontStyles}
     },
       React.createElement('div', { style:{ flex:1 } },
         React.createElement('strong', { style:{ fontWeight:600 } }, `${pendingReview} ${pendingReview === 1 ? 'change' : 'changes'} to review. `),
-        React.createElement('span', { style:{ color:C.goldDark } }, 'Highlights show here only, never in a download. Click highlighted text to edit it.')
+        React.createElement('span', { style:{ color:C.goldDark } }, 'Highlights show here only, never in a download. Click any line to edit it.')
       ),
       React.createElement('button', { onClick: () => reviewAll('accept'), style: btnSmall(C.slate, 'white') }, 'Accept all'),
       React.createElement('button', { onClick: () => { if (confirm('Undo every highlighted change?')) reviewAll('undo'); }, style: btnSmall(C.bgLight, C.slate) }, 'Undo all')
     ),
     React.createElement('div', { ref: previewDocRef, style:{ maxWidth:816, margin:'0 auto', background:'white', boxShadow:'0 4px 32px rgba(0,0,0,0.18)' } },
       React.createElement(ScopeDocument, { info, sections, exclusions, allowances, addOns, requiredItems, designDrawings,
-        review: pendingReview > 0 ? { onLine: reviewLine } : null })
+        review: previewEdits })
     ),
     // The clean copy the PDF export and Ctrl+P print from (#scope-document).
-    // Only needed while the visible one carries highlights; kept off-screen
-    // rather than display:none because the PDF export measures its height.
-    pendingReview > 0 && React.createElement('div', { 'aria-hidden':true, style:{ position:'absolute', left:-20000, top:0, width:816, pointerEvents:'none' } },
+    // The visible one is live (editable, maybe highlighted), so this one always
+    // renders; kept off-screen rather than display:none because the PDF export
+    // measures its height.
+    React.createElement('div', { 'aria-hidden':true, style:{ position:'absolute', left:-20000, top:0, width:816, pointerEvents:'none' } },
       React.createElement(ScopeDocument, { info, sections, exclusions, allowances, addOns, requiredItems, designDrawings })
     )
   );

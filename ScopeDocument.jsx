@@ -16,6 +16,55 @@ const REVIEW_STYLES = {
 };
 window.REVIEW_STYLES = REVIEW_STYLES;
 
+// Text you can click into and edit in the on-screen preview. Saves on blur;
+// Enter also saves unless the field is multiline (where Enter is a new line),
+// Escape cancels, and clearing it out puts the old text back. Paste comes in as
+// plain text.
+//
+// React never renders the text as children: once someone has typed into a
+// contentEditable, React's idea of the DOM is stale and patching it can crash.
+// The text is written in through the ref instead, and only while the field
+// isn't being edited, so an autosave re-render never yanks the cursor.
+function Editable({ value, onSave, multiline = false, style = {}, accent = '#83443D' }) {
+  const ref = React.useRef(null);
+  const [focused, setFocused] = React.useState(false);
+  const [hover, setHover] = React.useState(false);
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && document.activeElement !== el && el.innerText !== value) el.innerText = value;
+  }, [value]);
+  function commit() {
+    const el = ref.current;
+    const t = el.innerText.replace(/\u00a0/g, ' ').trim();
+    if (!t) { el.innerText = value; return; }
+    if (t !== value) onSave(t);
+  }
+  return React.createElement('span', {
+    ref,
+    contentEditable: 'plaintext-only',
+    suppressContentEditableWarning: true,
+    spellCheck: focused,
+    title: 'Click to edit',
+    onFocus: () => setFocused(true),
+    onBlur: () => { setFocused(false); commit(); },
+    onMouseEnter: () => setHover(true),
+    onMouseLeave: () => setHover(false),
+    onKeyDown: e => {
+      if (e.key === 'Escape') { e.preventDefault(); ref.current.innerText = value; ref.current.blur(); }
+      else if (e.key === 'Enter' && !multiline) { e.preventDefault(); ref.current.blur(); }
+    },
+    style: {
+      cursor: 'text',
+      borderRadius: 2,
+      transition: 'background 0.1s',
+      ...(multiline ? { whiteSpace: 'pre-wrap', display: 'block' } : {}),
+      ...style,
+      ...(hover && !focused ? { background: 'rgba(131,68,61,0.07)' } : {}),
+      ...(focused ? { outline: `2px solid ${accent}`, outlineOffset: 2, background: 'white', color: '#3F4E5A', textDecoration: 'none' } : {}),
+    },
+  });
+}
+
 // A highlighted line. The text is editable in place and saves on blur
 // (Enter also commits). Accept and Undo both clear the highlight; what they
 // do to the line itself depends on the mark — see settleLine in index.html.
@@ -26,7 +75,6 @@ window.REVIEW_STYLES = REVIEW_STYLES;
 function ReviewLine({ item, onAction }) {
   const slate = '#3F4E5A', goldDark = '#a8a09a';
   const st = REVIEW_STYLES[item.review];
-  const [focused, setFocused] = React.useState(false);  // editing the text in place
   const btn = (label, title, color, action) => React.createElement('button', {
     title, onClick: () => onAction(action),
     style:{ fontFamily:"'Figtree', sans-serif", fontSize:9, fontWeight:500, letterSpacing:'0.08em', textTransform:'uppercase', background:'white', color, border:`1px solid ${color}`, padding:'3px 7px', cursor:'pointer', whiteSpace:'nowrap' }
@@ -38,14 +86,10 @@ function ReviewLine({ item, onAction }) {
   },
     React.createElement('div', {},
       React.createElement('span', { style:{ fontSize:8, fontWeight:600, letterSpacing:'0.12em', textTransform:'uppercase', color:st.edge, marginRight:6 } }, st.tag),
-      React.createElement('span', {
-        contentEditable: true, suppressContentEditableWarning: true,
-        title: 'Click to edit',
-        onKeyDown: e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } },
-        onFocus: () => setFocused(true),
-        onBlur: e => { setFocused(false); const t = e.currentTarget.innerText.trim(); if (t && t !== item.text) onAction('edit', t); },
-        style:{ outline: focused ? `2px solid ${st.edge}` : 'none', outlineOffset:2, background: focused ? 'white' : 'transparent', borderBottom:'1px dashed rgba(63,78,90,0.35)', textDecoration: item.review === 'deleted' && !focused ? 'line-through' : 'none' }
-      }, item.text),
+      React.createElement(Editable, {
+        value: item.text, onSave: t => onAction('edit', t), accent: st.edge,
+        style:{ borderBottom:'1px dashed rgba(63,78,90,0.35)', textDecoration: item.review === 'deleted' ? 'line-through' : 'none' }
+      }),
       (item.review === 'changed' || item.review === 'deleted') && item.reviewFrom && React.createElement('div', {
         style:{ fontSize:10, fontStyle:'italic', color:goldDark, marginTop:2 }
       }, 'Was: ', React.createElement('span', { style:{ textDecoration:'line-through' } }, item.reviewFrom))
@@ -58,9 +102,15 @@ function ReviewLine({ item, onAction }) {
 }
 
 
-// `review` is only passed by the on-screen preview. When it is, lines carrying
-// a review mark (see REVIEW_STYLES) render highlighted with inline editing and
-// Accept / Undo buttons. Every export renders without it, so highlights never
+// `review` is only passed by the on-screen preview. When it is, the document is
+// live: scope lines, exclusions and the project's own text (name, address,
+// overview, schedule notes, deposit memo, required items and add-ons) can be
+// clicked and edited in place, and lines carrying a review mark (see
+// REVIEW_STYLES) render highlighted with Accept / Undo buttons.
+//   review.onLine(kind, sectionId, idx, action, text)  a scope / exclusion line
+//   review.onInfo(key, text)                            an info field
+//   review.onBox(kind, idx, key, text)                  'required' | 'addOn'
+// Every export renders without it, so neither editing nor highlights ever
 // reach a PDF, a print or the .docx.
 function ScopeDocument({ info, sections, exclusions, allowances, addOns = [], requiredItems = [], designDrawings = [], review = null }) {
   const slate = '#3F4E5A', offwhite = '#EFECE8', magnolia = '#83443D', gold = '#C3BDB1', goldDark = '#a8a09a', border = '#ece8e3';
@@ -111,21 +161,25 @@ function ScopeDocument({ info, sections, exclusions, allowances, addOns = [], re
     );
   }
 
-  function Bullet({ text }) {
-    return React.createElement('div', {
-      style: { display:'flex', alignItems:'flex-start', gap:10, padding:'4px 0', fontFamily:"'Figtree', sans-serif", fontWeight:300, fontSize:11, lineHeight:1.6, color:slate }
-    },
-      React.createElement('span', { style:{ color:gold, flexShrink:0 } }, '—'),
-      React.createElement('span', {}, text)
-    );
-  }
+  // Text that's editable in the live preview and plain everywhere else.
+  // Called as a function, not rendered as a component defined in here: a
+  // component defined inside ScopeDocument is a new type on every render, so
+  // React would remount it and drop the cursor out of a field mid-edit.
+  const txt = (value, onSave, multiline = false) =>
+    review ? React.createElement(Editable, { value: value || '', onSave, multiline }) : value;
 
-  // A scope or exclusion line: highlighted when the preview is in review and
-  // the line is marked, a plain bullet otherwise.
+  // A scope or exclusion line: highlighted when it carries a review mark,
+  // a plain bullet otherwise (editable in the live preview).
   const line = (item, key, onAction) =>
     review && REVIEW_STYLES[item.review]
       ? React.createElement(ReviewLine, { key, item, onAction })
-      : React.createElement(Bullet, { key, text:item.text });
+      : React.createElement('div', {
+          key,
+          style: { display:'flex', alignItems:'flex-start', gap:10, padding:'4px 0', fontFamily:"'Figtree', sans-serif", fontWeight:300, fontSize:11, lineHeight:1.6, color:slate, breakInside:'avoid' }
+        },
+          React.createElement('span', { style:{ color:gold, flexShrink:0 } }, '—'),
+          React.createElement('span', { style:{ flex:1, minWidth:0 } }, txt(item.text, t => onAction('edit', t)))
+        );
 
   function Rule() {
     return React.createElement('div', { style:{ height:1, background:border, margin:'24px 0' } });
@@ -148,21 +202,25 @@ function ScopeDocument({ info, sections, exclusions, allowances, addOns = [], re
   // Title + price box with an optional description. Shared by the
   // Required-Not-Included items and the Optional Add-Ons; only the accent and
   // the fallback title differ.
-  function PricedBox({ item, accent, fallback }) {
+  // A plain function rather than a component, for the same reason as txt().
+  // kind and idx say where an in-place edit is saved.
+  function pricedBox(key, item, accent, fallback, kind, idx) {
+    const save = field => t => review.onBox(kind, idx, field, t);
     return React.createElement('div', {
+      key,
       style: { background:'#F5F2EF', borderLeft:`3px solid ${accent}`, padding:'18px 22px', marginBottom:12 }
     },
       React.createElement('div', { style:{ display:'flex', alignItems:'baseline', justifyContent:'space-between', gap:20, marginBottom: item.desc ? 10 : 0 } },
         React.createElement('div', {
           style:{ fontFamily:"'Cormorant Garamond', Georgia, serif", fontWeight:500, fontSize:20, color:slate, lineHeight:1.2 }
-        }, item.title || fallback),
+        }, txt(item.title || fallback, save('title'))),
         item.amount && React.createElement('div', {
           style:{ fontFamily:"'Cormorant Garamond', Georgia, serif", fontWeight:500, fontSize:22, color:magnolia, whiteSpace:'nowrap' }
         }, money(item.amount))
       ),
       item.desc && React.createElement('p', {
         style:{ fontFamily:"'Figtree', sans-serif", fontWeight:300, fontSize:11, lineHeight:1.65, color:slate, whiteSpace:'pre-wrap' }
-      }, item.desc)
+      }, txt(item.desc, save('desc'), true))
     );
   }
 
@@ -187,11 +245,11 @@ function ScopeDocument({ info, sections, exclusions, allowances, addOns = [], re
       React.createElement('div', { style:{ marginBottom: 36 } },
         React.createElement('div', {
           style:{ fontFamily:"'Cormorant Garamond', Georgia, serif", fontWeight:500, fontSize:36, color:slate, lineHeight:1.1, letterSpacing:'-0.01em' }
-        }, info.projectName || 'Project Name'),
+        }, txt(info.projectName || 'Project Name', t => review.onInfo('projectName', t))),
         // Project address, directly under the name
         info.address && React.createElement('div', {
           style:{ fontFamily:"'Figtree', sans-serif", fontWeight:300, fontSize:13, color:slate, marginTop:8, letterSpacing:'0.02em' }
-        }, info.address),
+        }, txt(info.address, t => review.onInfo('address', t))),
         React.createElement('div', {
           style:{ fontFamily:"'Figtree', sans-serif", fontSize:11, color:goldDark, marginTop:6, letterSpacing:'0.04em' }
         }, `Prepared ${info.date || 'Date'} · Preliminary`)
@@ -202,7 +260,7 @@ function ScopeDocument({ info, sections, exclusions, allowances, addOns = [], re
         React.createElement(SecTitle, { text:'Project Overview' }),
         React.createElement('p', {
           style:{ fontFamily:"'Figtree', sans-serif", fontWeight:300, fontSize:12, lineHeight:1.7, color:slate, whiteSpace:'pre-wrap' }
-        }, info.description)
+        }, txt(info.description, t => review.onInfo('description', t), true))
       ),
 
       info.description && React.createElement(Rule),
@@ -290,13 +348,13 @@ function ScopeDocument({ info, sections, exclusions, allowances, addOns = [], re
         React.createElement('div', {
           style:{ fontFamily:"'Figtree', sans-serif", fontSize:10, fontStyle:'italic', color:goldDark, marginBottom:12 }
         }, 'Required for this project but not included in the estimated total above. Prices are estimates and will be finalized during design.'),
-        realRequired.map((a, i) => React.createElement(PricedBox, { key:a.id || i, item:a, accent:magnolia, fallback:'Required Item' })),
+        realRequired.map((a, i) => pricedBox(a.id || i, a, magnolia, 'Required Item', 'required', requiredItems.indexOf(a))),
         React.createElement(Rule)
       ),
 
       // Optional Add-Ons — boxes only, no header / description
       realAddOns.length > 0 && React.createElement('div', { style:{ marginTop: 12 } },
-        realAddOns.map((a, i) => React.createElement(PricedBox, { key:a.id || i, item:a, accent:gold, fallback:'Add-On' })),
+        realAddOns.map((a, i) => pricedBox(a.id || i, a, gold, 'Add-On', 'addOn', addOns.indexOf(a))),
         React.createElement(Rule)
       ),
 
@@ -327,7 +385,7 @@ function ScopeDocument({ info, sections, exclusions, allowances, addOns = [], re
         ),
         info.scheduleNotes && React.createElement('p', {
           style:{ fontFamily:"'Figtree', sans-serif", fontWeight:300, fontSize:11, lineHeight:1.7, color:slate, whiteSpace:'pre-wrap', marginTop:6 }
-        }, info.scheduleNotes),
+        }, txt(info.scheduleNotes, t => review.onInfo('scheduleNotes', t), true)),
         React.createElement(Rule)
       ),
 
@@ -372,7 +430,7 @@ function ScopeDocument({ info, sections, exclusions, allowances, addOns = [], re
           style:{ background:'#F5F2EF', borderLeft:`3px solid ${magnolia}`, padding:'16px 20px', marginTop:8 }
         },
           React.createElement('div', { style:{ fontFamily:"'Figtree', sans-serif", fontSize:9, letterSpacing:'0.2em', textTransform:'uppercase', color:goldDark, marginBottom:10, fontWeight:500 } }, 'Design Deposit — Payment Details'),
-          [['Make Check Payable To','ClearPath Construction'],['Amount',money(info.deposit)],['Memo',info.depositMemo],['Mail To','ClearPath Construction  ·  416 W Main St., Lebanon, TN 37087  ·  Via USPS Certified Mail']].map(([l,v],i)=>
+          [['Make Check Payable To','ClearPath Construction'],['Amount',money(info.deposit)],['Memo',txt(info.depositMemo, t => review.onInfo('depositMemo', t))],['Mail To','ClearPath Construction  ·  416 W Main St., Lebanon, TN 37087  ·  Via USPS Certified Mail']].map(([l,v],i)=>
             React.createElement('div', { key:i, style:{ display:'flex', gap:20, marginBottom:6, alignItems:'center' } },
               React.createElement('span', { style:{ fontFamily:"'Figtree', sans-serif", fontWeight:500, fontSize:10, width:160, flexShrink:0 } }, l),
               React.createElement('span', { style:{ fontFamily:l==='Amount'?"'Cormorant Garamond',Georgia,serif":"'Figtree',sans-serif", fontSize:l==='Amount'?16:10, fontWeight:300, color:l==='Amount'?magnolia:slate } }, v)
