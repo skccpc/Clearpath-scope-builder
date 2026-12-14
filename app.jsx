@@ -461,10 +461,94 @@ function NewProjectModal({ onClose, onCreate, existingProjects = [] }) {
   );
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// HOME
+// The landing screen. Each tool is a card that branches to its own screen;
+// add new tools to HOME_TOOLS. Recent projects sit below for quick access.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// view: the route name navigate() takes. adminOnly hides the card from others.
+const HOME_TOOLS = [
+  { view: 'projects',  title: 'Scope Projects',            detail: 'Open, search, and create scope of work projects.' },
+  { view: 'estimator', title: 'Fast Estimator',  detail: 'Click through a quick estimate and create its project. Detached garages only for now.' },
+  { view: 'templates', title: 'Templates',                 detail: 'The master scope library and reusable templates.' },
+];
+
+function Home({ onNavigate, onOpen, currentEmail }) {
+  const [recent, setRecent] = React.useState(null);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    function tryLoad() {
+      if (typeof window.cpListProjects !== 'function') { setTimeout(tryLoad, 100); return; }
+      cpListProjects()
+        .then(({ data }) => { if (!cancelled) setRecent((data || []).slice(0, 5)); })
+        .catch(() => { if (!cancelled) setRecent([]); });
+    }
+    tryLoad();
+    return () => { cancelled = true; };
+  }, []);
+
+  const tools = HOME_TOOLS.filter(t => !t.adminOnly || isAdmin(currentEmail));
+  const eyebrow = { fontFamily: "'Figtree', sans-serif", fontSize: 9, letterSpacing: '0.15em', textTransform: 'uppercase', color: C.goldDark, marginBottom: 12 };
+
+  return (
+    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: C.bgLight }}>
+      <div style={{ background: C.slate, height: 52, display: 'flex', alignItems: 'center', padding: '0 24px', gap: 16, flexShrink: 0 }}>
+        <img src={(document.getElementById('__logo_icon') || {}).src || 'assets/ClearPath-Icon-Limestone.png'} alt="ClearPath" style={{ height: 32 }} />
+        <div style={{ fontFamily: "'Figtree', sans-serif", fontSize: 8, letterSpacing: '0.28em', textTransform: 'uppercase', color: C.gold }}>Scope Builder</div>
+        <div style={{ flex: 1 }} />
+        <button onClick={cpSignOut} style={{ fontFamily: "'Figtree', sans-serif", fontSize: 10, letterSpacing: '0.15em', textTransform: 'uppercase', fontWeight: 400, background: 'none', color: 'rgba(239,236,232,0.5)', border: '1px solid rgba(239,236,232,0.2)', padding: '6px 12px', cursor: 'pointer' }}>
+          Sign Out
+        </button>
+      </div>
+
+      <div style={{ maxWidth: 1106, width: '100%', boxSizing: 'border-box', margin: '0 auto', padding: '40px 24px 56px' }}>
+        <div style={{ fontFamily: "'Cormorant Garamond', serif", fontSize: 32, color: C.slate, marginBottom: 28 }}>What are you working on?</div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16, marginBottom: 44 }}>
+          {tools.map(t => (
+            <button key={t.view} onClick={() => onNavigate(t.view)} style={{ textAlign: 'left', display: 'flex', flexDirection: 'column', justifyContent: 'flex-start', background: 'white', border: `1px solid ${C.border}`, borderTop: `3px solid ${C.magnolia}`, padding: '22px 22px 24px', cursor: 'pointer' }}
+              onMouseEnter={e => e.currentTarget.style.background = C.offwhite}
+              onMouseLeave={e => e.currentTarget.style.background = 'white'}>
+              <div style={{ fontFamily: "'Cormorant Garamond', serif", fontSize: 22, color: C.slate, marginBottom: 8 }}>{t.title}</div>
+              <div style={{ fontFamily: "'Figtree', sans-serif", fontSize: 12, lineHeight: 1.5, color: C.goldDark }}>{t.detail}</div>
+            </button>
+          ))}
+        </div>
+
+        <div style={eyebrow}>Recent projects</div>
+        {recent === null ? (
+          <div style={{ fontFamily: "'Figtree', sans-serif", fontSize: 13, color: C.goldDark }}>Loading…</div>
+        ) : recent.length === 0 ? (
+          <div style={{ fontFamily: "'Figtree', sans-serif", fontSize: 13, color: C.goldDark }}>No projects yet.</div>
+        ) : (
+          <div style={{ border: `1px solid ${C.border}` }}>
+            {recent.map(p => (
+              <div key={p.id} onClick={() => onOpen(p.id)}
+                style={{ display: 'grid', gridTemplateColumns: '2fr 1.5fr 120px', padding: '12px 18px', background: 'white', borderBottom: `1px solid ${C.border}`, cursor: 'pointer', alignItems: 'center' }}
+                onMouseEnter={e => e.currentTarget.style.background = C.bgLight}
+                onMouseLeave={e => e.currentTarget.style.background = 'white'}>
+                <div style={{ fontFamily: "'Figtree', sans-serif", fontSize: 13, color: C.slate, fontWeight: 500 }}>{p.name || '(Untitled)'}</div>
+                <div style={{ fontFamily: "'Figtree', sans-serif", fontSize: 12, color: C.goldDark }}>{p.client_name || '—'}</div>
+                <div style={{ fontFamily: "'Figtree', sans-serif", fontSize: 11, color: C.gold }}>{shortDate(p.updated_at)}</div>
+              </div>
+            ))}
+            <div onClick={() => onNavigate('projects')} style={{ padding: '10px 18px', background: C.bgLight, fontFamily: "'Figtree', sans-serif", fontSize: 11, color: C.magnolia, cursor: 'pointer' }}>
+              All projects →
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+
 // The main project dashboard. Shows all projects with search and sort.
 // Polls for supabase.js to finish loading before making the first DB call,
 // then fetches projects. Search filters client-side since totals are small.
-function ProjectList({ onOpen, onOpenTemplates, currentEmail }) {
+function ProjectList({ onOpen, onOpenTemplates, onHome, currentEmail }) {
   const canDelete = isAdmin(currentEmail);
   // null = still loading; [] = loaded but empty; [...] = loaded with projects
   const [projects, setProjects] = React.useState(null);
@@ -514,8 +598,11 @@ function ProjectList({ onOpen, onOpenTemplates, currentEmail }) {
 
       {/* ── Top navigation bar ── */}
       <div style={{ background: C.slate, height: 52, display: 'flex', alignItems: 'center', padding: '0 24px', gap: 16, flexShrink: 0 }}>
-        <img src={(document.getElementById('__logo_icon') || {}).src || 'assets/ClearPath-Icon-Limestone.png'} alt="ClearPath" style={{ height: 32 }} />
+        <button onClick={onHome} title="Home" style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', display: 'flex' }}><img src={(document.getElementById('__logo_icon') || {}).src || 'assets/ClearPath-Icon-Limestone.png'} alt="ClearPath" style={{ height: 32 }} /></button>
         <div style={{ fontFamily: "'Figtree', sans-serif", fontSize: 8, letterSpacing: '0.28em', textTransform: 'uppercase', color: C.gold }}>Scope Builder</div>
+        <button onClick={onHome} style={{ fontFamily: "'Figtree', sans-serif", fontSize: 10, letterSpacing: '0.15em', textTransform: 'uppercase', fontWeight: 400, background: 'none', color: C.gold, border: '1px solid rgba(195,189,177,0.5)', padding: '6px 12px', cursor: 'pointer' }}>
+          ← Home
+        </button>
         <div style={{ flex: 1 }} />
         {/* One entry point for every scope that isn't a project. Master lives
             at the top of that screen, named templates below it — so the
@@ -1387,7 +1474,7 @@ function TemplatesList({ onBack, onOpen, onOpenMaster, canEditMaster }) {
     <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', background: C.bgLight }}>
       {/* Top bar */}
       <div style={{ background: C.slate, height: 52, display: 'flex', alignItems: 'center', padding: '0 24px', gap: 16, flexShrink: 0 }}>
-        <button onClick={onBack} style={{ fontFamily: "'Figtree', sans-serif", fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', background: 'none', border: 'none', cursor: 'pointer', color: 'rgba(239,236,232,0.55)', padding: '0 8px 0 0' }}>← Projects</button>
+        <button onClick={onBack} style={{ fontFamily: "'Figtree', sans-serif", fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', background: 'none', border: 'none', cursor: 'pointer', color: 'rgba(239,236,232,0.55)', padding: '0 8px 0 0' }}>← Home</button>
         <div style={{ width: 1, height: 20, background: 'rgba(239,236,232,0.15)' }} />
         <div style={{ fontFamily: "'Figtree', sans-serif", fontSize: 9, letterSpacing: '0.22em', textTransform: 'uppercase', color: C.gold, fontWeight: 500 }}>Templates</div>
         <div style={{ flex: 1 }} />
@@ -1666,7 +1753,7 @@ function Root() {
   // This allows the page to restore the correct view after a reload.
   const [view, setView] = React.useState(() => {
     const params = new URLSearchParams(window.location.search);
-    return { name: params.get('view') || 'projects', id: params.get('id') };
+    return { name: params.get('view') || 'home', id: params.get('id') };
   });
 
   // ── Auth bootstrap ──
@@ -1806,16 +1893,28 @@ function Root() {
         ? <TemplateEditor templateId={view.id} onBack={() => navigate('templates')} />
         : view.name === 'templates'
         ? <TemplatesList
-            onBack={() => navigate('projects')}
+            onBack={() => navigate('home')}
             onOpen={(id) => navigate('template', id)}
             onOpenMaster={() => navigate('library')}
             canEditMaster={isAdmin(session?.user?.email)}
           />
+        : view.name === 'estimator'
+        ? <FastEstimator
+            onBack={() => navigate('home')}
+            onCreated={(id) => navigate('editor', id)}
+          />
         : view.name === 'library' && isAdmin(session?.user?.email)
         ? <LibraryEditor onBack={() => navigate('templates')} />
-        : <ProjectList
+        : view.name === 'projects'
+        ? <ProjectList
             onOpen={(id) => navigate('editor', id)}
             onOpenTemplates={() => navigate('templates')}
+            onHome={() => navigate('home')}
+            currentEmail={session?.user?.email}
+          />
+        : <Home
+            onNavigate={(name) => navigate(name)}
+            onOpen={(id) => navigate('editor', id)}
             currentEmail={session?.user?.email}
           />
       }
